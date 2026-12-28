@@ -116,7 +116,11 @@ fn blocks(arena: Allocator, data: []const u8, processor: u8) !Image {
 }
 
 pub fn parse(arena: Allocator, text: []const u8) ![]const Image {
-    const bytes = try stream.decode(arena, text);
+    return parseBinary(arena, try stream.decode(arena, text));
+}
+
+pub fn parseBinary(arena: Allocator, bytes: []const u8) ![]const Image {
+    if (bytes.len % 6 != 0) return error.IncompleteWord;
     if (bytes.len <= 263 * 6) return error.TruncatedDirectory;
     var offsets: [7]usize = @splat(0);
     for (&offsets, 0..) |*offset, id| {

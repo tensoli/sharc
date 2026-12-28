@@ -116,6 +116,7 @@ pub const Cpu = struct {
                 self.dm[addr] = m.value;
             },
             .stack_op => |op| switch (op) {
+                0x02 => {},
                 0x44 => {
                     const loop = self.loop orelse return error.StackUnderflow;
                     const ext = self.extended orelse return error.UnsupportedRegister;
@@ -127,9 +128,9 @@ pub const Cpu = struct {
                 else => return error.UnsupportedInstruction,
             },
             .conditional_loop => |l| {
-                if (self.loop != null or self.pending != null or l.offset <= 0 or
+                if (self.loop != null or self.pending != null or l.offset == 0 or
                     (l.condition != .not_lce and (l.offset == 1 or l.offset == 3))) return error.UnsupportedLoop;
-                const end = self.pc +% @as(u24, @intCast(l.offset));
+                const end = self.pc +% @as(u24, @bitCast(l.offset));
                 next.loop = if (l.condition == .not_lce)
                     .{ .start = next.pc, .end = end, .remaining = try registers.read(self, 0x68) }
                 else

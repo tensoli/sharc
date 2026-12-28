@@ -29,6 +29,25 @@ pub fn segments(arena: std.mem.Allocator, bytes: []const u8) ![]const Segment {
     return Segment.ordered(result.items);
 }
 
+pub fn loadData(bytes: []const u8, dm: []u32) !u24 {
+    const header = try read(Elf.Ehdr, bytes, 0);
+    if (header.entry % 6 != 0 or header.entry / 6 > 0xffffff) return error.InvalidEntry;
+    for (0..header.phnum) |i| {
+        const ph = try read(Elf.Phdr, bytes, header.phoff + i * @sizeOf(Elf.Phdr));
+        if (ph.type != .LOAD or ph.flags.X) continue;
+        if (ph.vaddr % 4 != 0 or ph.memsz % 4 != 0 or ph.filesz > ph.memsz or
+            @as(u64, ph.vaddr) + ph.memsz > dm.len * 4) return error.DataBounds;
+        if (ph.offset > bytes.len or ph.filesz > bytes.len - ph.offset) return error.TruncatedElf;
+        const dest = dm[ph.vaddr / 4 ..][0 .. ph.memsz / 4];
+        @memset(dest, 0);
+        @memcpy(std.mem.sliceAsBytes(dest)[0..ph.filesz], bytes[ph.offset..][0..ph.filesz]);
+        if (@import("builtin").cpu.arch.endian() == .big) for (dest) |*v| {
+            v.* = @byteSwap(v.*);
+        };
+    }
+    return @intCast(header.entry / 6);
+}
+
 fn contents(bytes: []const u8, section: Elf.Shdr) ![]const u8 {
     if (section.offset > bytes.len or section.size > bytes.len - section.offset) return error.TruncatedElf;
     return bytes[section.offset..][0..section.size];

@@ -7,6 +7,10 @@ pub fn build(b: *std.Build) void {
         .optimize = b.standardOptimizeOption(.{}),
     });
     const tests = b.addTest(.{ .root_module = sharc });
+    inline for (.{ "sharc-sim", "sharc-ldr" }, .{ "src/sharc_sim.zig", "src/sharc_ldr.zig" }) |name, path| {
+        const tool = b.addExecutable(.{ .name = name, .root_module = b.createModule(.{ .target = b.graph.host, .root_source_file = b.path(path), .optimize = .ReleaseSafe }) });
+        b.installArtifact(tool);
+    }
     const run = b.addRunArtifact(tests);
     const suite = b.step("test", "Run toolchain tests");
     const library = b.step("test-library", "Test the library without the compiler");

@@ -3,6 +3,8 @@ const isa = @import("../isa/instruction.zig");
 const std = @import("std");
 
 pub const Extended = struct {
+    bus: ?*const @import("bus.zig").Bus = null,
+    ustat: [2]u32 = .{ 0, 0 },
     outer: [5]@import("cpu.zig").Loop = undefined,
     outer_count: usize = 0,
     pm: []u48,
@@ -56,6 +58,7 @@ pub fn read(self: *const Cpu, reg: u8) !u32 {
         0x65 => @intCast(self.depth),
         0xdc => @as(u16, @truncate((self.extended orelse return error.UnsupportedRegister).px)),
         0xdd => @truncate((self.extended orelse return error.UnsupportedRegister).px >> 16),
+        0x70, 0x71 => (self.extended orelse return error.UnsupportedRegister).ustat[reg - 0x70],
         0x79 => self.irptl,
         0x7a => self.mode2,
         0x7b => self.mode1,
@@ -84,6 +87,14 @@ pub fn write(self: *Cpu, reg: u8, value: u32) !void {
         0xdc, 0xdd => {
             const ext = self.extended orelse return error.UnsupportedRegister;
             ext.px = if (reg == 0xdd) (@as(u48, value) << 16) | (ext.px & 0xffff) else (ext.px & 0xffffffff0000) | (value & 0xffff);
+        },
+        0x70, 0x71 => (self.extended orelse return error.UnsupportedRegister).ustat[reg - 0x70] = value,
+        0x64 => {
+            if (self.loop) |*loop| {
+                loop.start = @truncate(value);
+            } else if (self.depth != 0) {
+                self.stack[self.depth - 1] = @truncate(value);
+            } else return error.StackUnderflow;
         },
         0x79 => self.irptl = value,
         0x7a => self.mode2 = value,

@@ -21,6 +21,13 @@ pub fn access(self: *const Cpu, next: *Cpu, pm: bool, address: u32, reg: u8, sto
 }
 
 pub fn transfer(self: *const Cpu, next: *Cpu, address: u32, reg: u8, store: bool) !void {
+    if (self.extended) |ext| if (ext.bus) |bus| {
+        if (try bus.access(bus.context, address, if (store) try registers.read(self, reg) else null)) |value| {
+            timing.data(next, address, false, store);
+            if (!store) try registers.write(next, reg, value);
+            return;
+        }
+    };
     if (address >= self.dm.len) return error.DataBounds;
     timing.data(next, address, false, store);
     if (!store) return registers.write(next, reg, self.dm[address]);

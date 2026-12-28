@@ -8,6 +8,8 @@ It was created to help develop and test Surveyor MSQ firmware.
 | [`sharc-zig`](#compiler) | Compile freestanding Zig to 48-bit instructions or relocatable ELF32 objects. |
 | [`sharc-ld`](#sharc-elf-linker) | Link one or more objects into an ELF executable or raw image. |
 | [`sharc-dis`](#disassembler) | Disassemble SHARC ELF executables. |
+| [`sharc-sim`](#simulation) | Execute SHARC ELF or PROM programs. |
+| [`sharc-ldr`](#simulation) | Decode PROM loader text into boot memory bytes. |
 | [`sharc`](#library) | Encode and decode instructions, link objects and emulate programs from Zig. |
 
 The compiler lowers Zig's analyzed intermediate representation (AIR) directly
@@ -29,8 +31,8 @@ zig build test
 ```
 
 The default prefix is `zig-out`. The commands are `bin/sharc-zig`,
-`bin/sharc-ld` and `bin/sharc-dis`. The compiler uses its own standard library under `lib/sharc`.
-To install all three commands in `~/.local/bin`, run `zig build install --prefix "$HOME/.local"`.
+`bin/sharc-ld`, `bin/sharc-dis`, `bin/sharc-sim` and `bin/sharc-ldr`. The compiler uses its own standard library under `lib/sharc`.
+To install all commands in `~/.local/bin`, run `zig build install --prefix "$HOME/.local"`.
 Include that directory in `PATH` to use the commands from other directories.
 
 `sharc-zig build` runs `zig build` using standard Zig 0.17.1 on `PATH`.
@@ -40,6 +42,26 @@ Use `sharc-zig build-obj` to compile DSP objects directly.
 Run `sharc-dis` or `sharc-ld` without arguments, with `-h` or with `--help`
 to print usage to stdout and exit with status 0. Invalid arguments and file
 errors print a diagnostic to stderr and exit with status 1.
+
+## Simulation
+
+```sh
+sharc-ldr bootcode.ldr --output bootcode.bin
+sharc-sim bootcode.bin --processor 1 --cycles 1000000
+sharc-sim app.elf --break main --trace --profile
+```
+
+`sharc-ldr` creates a new file from Intel HEX or hexadecimal halfwords.
+`sharc-sim` accepts either loader encoding, a decoded `.bin`, or an ELF
+executable. It runs one processor (default: first in the loader) from
+PM `0x8005` or the ELF entry. It stops on idle, a word address or ELF
+function breakpoint, or the cycle limit (default 1,000,000). Trace prints
+instructions and profile prints elapsed cycles by word address.
+
+`sharc.simulation` provides arena-backed `loadElf` and `loadProm`, a cycle
+clock, shared memory, processor selection and a PDIUSBD12 controller.
+Attach a `Bus` to `cpu.extended.?.bus`; its callback receives a word address
+and an optional store value. Return null to use local data memory.
 
 ## Compile and link an example
 
