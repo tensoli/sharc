@@ -36,6 +36,7 @@ pub fn build(b: *std.Build) void {
     b.step("sharc-dis", "Disassemble a SHARC ELF executable").dependOn(&listing.step);
     b.installArtifact(dis);
     run.step.dependOn(&dis.step);
+    @import("test/cli.zig").addTests(b, library, dis, linker);
     const make = b.addSystemCommand(&.{"sh"});
     make.addFileArg(b.path("compiler/build.sh"));
     const prefix = make.addOutputDirectoryArg("sharc");
