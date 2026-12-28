@@ -478,7 +478,20 @@ diff --git a/src/main.zig b/src/main.zig
 index 7d9d7e8e..6675b903 100644
 --- a/src/main.zig
 +++ b/src/main.zig
-@@ -754,7 +754,7 @@ const compile_usage =
+@@ -318,4 +318,12 @@ fn mainArgs(
+     const cmd = args[1];
++    if (mem.eql(u8, cmd, "build")) {
++        if (mem.eql(u8, std.fs.path.basename(args[0]), "zig"))
++            fatal("sharc-zig build requires standard Zig 0.17.1 as 'zig' on PATH; 'zig' resolves to sharc-zig", .{});
++        const host_args = try arena.dupe([]const u8, args);
++        host_args[0] = "zig";
++        const err = process.replace(io, .{ .argv = host_args, .environ_map = environ_map });
++        fatal("sharc-zig build requires standard Zig 0.17.1 as 'zig' on PATH: {t}", .{err});
++    }
+     const cmd_args = args[2..];
+     switch (stringToEnum(Cmd, cmd) orelse {
+         std.log.info("{s}", .{usage});
+@@ -754,7 +762,7 @@ const compile_usage =
      \\  --initial-memory=[bytes]       (WebAssembly) initial size of the linear memory
      \\  --max-memory=[bytes]           (WebAssembly) maximum size of the linear memory
      \\  --shared-memory                (WebAssembly) use shared linear memory

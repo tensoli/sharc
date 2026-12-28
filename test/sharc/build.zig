@@ -4,6 +4,28 @@ pub fn addTests(b: *std.Build, compiler: std.Build.LazyPath, suite: *std.Build.S
     const step = b.step("test-sharc", "Compare native and emulated SHARC functions");
     const standalone = b.step("test-sharc-standalone", "Check SHARC code generation without the emulator");
     suite.dependOn(step);
+    const forward = b.addSystemCommand(&.{
+        "sh",            "-c",
+        \\set -eu
+        \\mkdir -p "$2"
+        \\printf '%s\n' '#!/bin/sh' 'printf "%s\n" "$@"' 'exit 37' > "$2/zig"
+        \\chmod +x "$2/zig"
+        \\PATH="$2" exec "$1" build install '-Dname=two words' -- --verbose
+        ,
+        "forward-build",
+    });
+    forward.addFileArg(compiler);
+    _ = forward.addOutputDirectoryArg("host");
+    forward.expectStdOutEqual("build\ninstall\n-Dname=two words\n--\n--verbose\n");
+    forward.expectStdErrEqual("");
+    forward.expectExitCode(37);
+    standalone.dependOn(&forward.step);
+    const missing = command(b, compiler);
+    missing.addArg("build");
+    missing.setEnvironmentVariable("PATH", "/nonexistent");
+    missing.expectExitCode(1);
+    missing.expectStdErrMatch("sharc-zig build requires standard Zig");
+    standalone.dependOn(&missing.step);
     const linked = b.createModule(.{ .root_source_file = b.path("src/linker_test.zig"), .target = b.graph.host });
     for ([_][]const u8{ "caller", "callee" }) |name| {
         const run = command(b, compiler);

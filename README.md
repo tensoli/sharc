@@ -33,6 +33,10 @@ The default prefix is `zig-out`. The commands are `bin/sharc-zig`,
 To install all three commands in `~/.local/bin`, run `zig build install --prefix "$HOME/.local"`.
 Include that directory in `PATH` to use the commands from other directories.
 
+`sharc-zig build` runs `zig build` using standard Zig 0.17.1 on `PATH`.
+It forwards all build arguments and returns the host build's exit status.
+Use `sharc-zig build-obj` to compile DSP objects directly.
+
 Run `sharc-dis` or `sharc-ld` without arguments, with `-h` or with `--help`
 to print usage to stdout and exit with status 0. Invalid arguments and file
 errors print a diagnostic to stderr and exit with status 1.
