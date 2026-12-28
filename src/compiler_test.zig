@@ -402,6 +402,16 @@ test "spills survive calls, branch results and early returns" {
     try std.testing.expectError(error.DataBounds, executeWithMemory(bytes, &short, 4, 1, 0));
 }
 
+test "inline pointer arguments preserve local updates and addressable bindings" {
+    for (inputs) |initial| {
+        var dm: [32]u32 = @splat(0xfeedface);
+        const total = try executeWithMemory(@embedFile("bindings.bin"), &dm, initial, 7, 0);
+        try std.testing.expectEqual(initial *% 2 +% 21, total);
+        const twice = try executeWithMemory(@embedFile("escaping.bin"), &dm, initial, 0, 0);
+        try std.testing.expectEqual(initial *% 2, twice);
+    }
+}
+
 test "recursive frames keep local addresses distinct" {
     for (0..16) |n| {
         var dm: [128]u32 = @splat(0xfeedface);

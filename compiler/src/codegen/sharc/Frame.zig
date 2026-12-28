@@ -8,12 +8,32 @@ const Value = @import("../../Value.zig");
 
 const Slot = struct { offset: i32, address: bool };
 slots: std.array_hash_map.Auto(Ref, Slot) = .empty,
+bindings: std.array_hash_map.Auto(Ref, i32) = .empty,
+forward_addresses: bool = true,
 returns: std.ArrayList(usize) = .empty,
 words: i32 = 0,
 
 pub fn deinit(frame: *Frame, gpa: std.mem.Allocator) void {
     frame.slots.deinit(gpa);
+    frame.bindings.deinit(gpa);
     frame.returns.deinit(gpa);
+}
+
+pub fn bindAddress(frame: *Frame, cg: *CodeGen, ops: *const [3]Air.Inst.Index) CodeGen.Error!bool {
+    if (!frame.forward_addresses) return false;
+    const alloc, const store, const cast = ops.*;
+    const tags = cg.air.instructions.items(.tag);
+    if (tags[@backingInt(store)] != .store or tags[@backingInt(cast)] != .ptr_cast) return false;
+    const data = cg.air.instructions.items(.data);
+    const init = data[@backingInt(store)].bin_op;
+    const view = data[@backingInt(cast)].ty_op;
+    if (init.lhs != alloc.toRef() or view.operand != alloc.toRef() or !cg.live.operandDies(cast, 0)) return false;
+    const slot = frame.localSlot(init.rhs) orelse return false;
+    const flags = view.ty.ptrInfo(cg.zcu).flags;
+    if (!flags.is_const or flags.is_volatile) return false;
+    if (view.ty.childType(cg.zcu).toIntern() != cg.air.typeOf(init.rhs, &cg.zcu.intern_pool).toIntern()) return false;
+    try frame.bindings.put(cg.zcu.gpa, cast.toRef(), slot);
+    return true;
 }
 
 pub fn reserve(frame: *Frame, cg: *CodeGen, ref: Ref, bytes: u64) CodeGen.Error!i32 {

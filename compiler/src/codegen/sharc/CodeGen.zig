@@ -81,17 +81,26 @@ pub fn generate(
     errdefer cg.mir.deinit(pt.zcu.gpa);
     cg.body(air.getMainBody()) catch |err| switch (err) {
         error.NeedFrame => {
-            cg.mir.deinit(pt.zcu.gpa);
-            cg.mir = .{};
-            cg.regs = @splat(null);
-            cg.frame = .{};
-            defer cg.frame.?.deinit(pt.zcu.gpa);
-            try calls.adjust(&cg, 0);
-            cg.body(air.getMainBody()) catch |retry| switch (retry) {
-                error.NeedFrame => return cg.fail("SHARC frame lowering exhausted scratch registers", .{}),
-                else => |e| return e,
-            };
-            cg.frame.?.finish(&cg);
+            var forward = true;
+            while (true) {
+                cg.mir.deinit(pt.zcu.gpa);
+                cg.mir = .{};
+                cg.regs = @splat(null);
+                cg.frame = .{ .forward_addresses = forward };
+                defer cg.frame.?.deinit(pt.zcu.gpa);
+                try calls.adjust(&cg, 0);
+                cg.body(air.getMainBody()) catch |retry| switch (retry) {
+                    error.NeedFrame => {
+                        if (!forward or cg.frame.?.bindings.count() == 0)
+                            return cg.fail("SHARC frame lowering exhausted scratch registers", .{});
+                        forward = false;
+                        continue;
+                    },
+                    else => |e| return e,
+                };
+                cg.frame.?.finish(&cg);
+                break;
+            }
         },
         else => |e| return e,
     };
@@ -117,16 +126,24 @@ fn lowerBody(cg: *CodeGen, instructions: []const Air.Inst.Index, fallthrough: bo
     const air = cg.air;
     const args = calls.arguments;
     var arg: usize = 0;
-    var folded: ?Air.Inst.Index = null;
+    var skip_until: usize = 0;
     var last_load: ?usize = null;
     for (instructions, 0..) |inst, pos| {
-        if (inst == folded) continue;
+        if (pos < skip_until) continue;
         const tag = air.instructions.items(.tag)[@backingInt(inst)];
         const data = air.instructions.items(.data)[@backingInt(inst)];
         if (pos + 1 < instructions.len and try memory.foldAccess(cg, inst, tag, instructions[pos + 1])) {
-            folded = instructions[pos + 1];
-            if (cg.frame) |*frame| try frame.after(cg, folded.?);
+            skip_until = pos + 2;
+            if (cg.frame) |*frame| try frame.after(cg, instructions[pos + 1]);
             continue;
+        }
+        if (tag == .alloc and pos + 2 < instructions.len) {
+            if (cg.frame) |*frame| {
+                if (try frame.bindAddress(cg, instructions[pos..][0..3])) {
+                    skip_until = pos + 3;
+                    continue;
+                }
+            }
         }
         switch (tag) {
             .dbg_stmt, .dbg_empty_stmt, .dbg_var_val, .dbg_var_ptr, .dbg_arg_inline => {},
@@ -397,6 +414,7 @@ pub fn operandWithHint(cg: *CodeGen, ref: Air.Inst.Ref, preferred: ?u4) Error!u4
     if (memory.isLocal(cg, ref)) return error.NeedFrame;
     for (cg.regs, 0..) |held, i| if (held == ref) return @intCast(i);
     if (cg.frame) |*frame| {
+        if (frame.bindings.contains(ref)) return error.NeedFrame;
         if (frame.slots.get(ref)) |slot| return frame.reload(cg, ref, slot);
     }
     const index = ref.toInterned() orelse return cg.fail("unavailable SHARC operand", .{});

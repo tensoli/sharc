@@ -25,7 +25,7 @@ pub fn addTests(b: *std.Build, compiler: std.Build.LazyPath, suite: *std.Build.S
         "scale",      "order",           "truncate",          "range",          "stride",         "records",     "globals",    "table",
         "pressure",   "frame",           "scratch",           "decimate",       "stride3",        "system_bits", "delay",      "bulk",
         "quotient",   "quotient_live",   "fill",              "bit_fields",     "unsigned_order", "negate",      "permute",    "constant_arg",
-        "intrinsics", "intrinsic_delay", "constant_dividend",
+        "intrinsics", "intrinsic_delay", "constant_dividend", "bindings",       "escaping",
     };
     const names = fixtures ++ [_][]const u8{ "api", "named", "shared", "transfer" };
     const options = b.addOptions();

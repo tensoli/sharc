@@ -115,6 +115,10 @@ pub fn lower(cg: *CodeGen, inst: Index, tag: Air.Inst.Tag) Error!void {
             const ptr = data.ty_op.operand;
             try checkValue(cg, data.ty_op.ty);
             if (cg.frame) |*frame| {
+                if (frame.bindings.get(ptr)) |slot| {
+                    try frame.slots.put(cg.zcu.gpa, result, .{ .offset = slot, .address = true });
+                    return;
+                }
                 if (frame.localSlot(ptr)) |slot| {
                     const dst = try cg.allocate(result);
                     try @import("calls.zig").stackAccess(cg, dst, slot, false);
