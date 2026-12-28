@@ -1,0 +1,6 @@
+.{
+    .name = .sharc,
+    .fingerprint = 0x665386ff9884470,
+    .version = "0.0.0",
+    .paths = .{ "build.zig", "build.zig.zon", "src", "test", "compiler", "patches", "LICENSE" },
+}
