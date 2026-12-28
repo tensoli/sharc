@@ -54,7 +54,7 @@ pub const Cpu = struct {
         while (left > 0) {
             if (self.idle) return;
             if (self.pc >= program.len) return error.ProgramBounds;
-            const word = program[self.pc];
+            const word = @atomicLoad(u48, &program[self.pc], .acquire);
             if (word == 0 and self.pending == null and self.loop != null) {
                 const l = &self.loop.?;
                 if (l.condition == null and l.start == self.pc and l.end == self.pc and l.remaining > 1 and left > 1) {
@@ -70,8 +70,8 @@ pub const Cpu = struct {
                 const pc: usize = self.pc;
                 if (!ext.allow_cache_sequence or pc < 2 or pc + 1 >= program.len or
                     self.mode2 & 16 == 0 or self.pending == null or self.pending.?.slots != 2 or
-                    program[pc - 2] != 0x140a00000010 or program[pc - 1] != 0x0a3e04000000 or
-                    program[pc + 1] != 0x142a00000010) return error.UnsupportedInstruction;
+                    @atomicLoad(u48, &program[pc - 2], .acquire) != 0x140a00000010 or @atomicLoad(u48, &program[pc - 1], .acquire) != 0x0a3e04000000 or
+                    @atomicLoad(u48, &program[pc + 1], .acquire) != 0x142a00000010) return error.UnsupportedInstruction;
                 try self.step(0);
                 ext.cache_approximations += 1;
             } else try self.step(word);
@@ -198,7 +198,7 @@ pub const Cpu = struct {
                 if (addr >= self.dm.len) return error.DataBounds;
                 timing.data(&next, addr, false, true);
                 next.regs[i] = addressing.modified(self, m.index, self.regs[32 + @as(u8, m.modifier)]);
-                self.dm[addr] = m.value;
+                @atomicStore(u32, &self.dm[addr], m.value, .release);
             },
             .stack_op => |op| switch (op) {
                 0x02 => {},

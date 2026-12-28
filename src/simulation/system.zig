@@ -25,8 +25,11 @@ pub const Multiprocessor = struct {
             &self.shared[addr - self.base]
         else
             return null;
-        if (write) |v| cell.* = v;
-        return cell.*;
+        if (write) |v| {
+            @atomicStore(u32, cell, v, .release);
+            return v;
+        }
+        return @atomicLoad(u32, cell, .acquire);
     }
 };
 

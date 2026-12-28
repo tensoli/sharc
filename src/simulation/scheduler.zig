@@ -16,7 +16,7 @@ fn pollPeriod(cpu: *const Cpu) u32 {
     if (check != .compute or check.compute.condition != .always or check.compute.operation != .unary) return 0;
     const op = check.compute.operation.unary;
     if (op.op != .pass or op.x != d.reg or op.dst != d.reg) return 0;
-    const zero = cpu.dm[d.address] == 0;
+    const zero = @atomicLoad(u32, &cpu.dm[d.address], .acquire) == 0;
     var pc = cpu.pc + 2;
     for (3..7) |length| {
         if (pc >= pm.len or pc >= 0x20000) return 0;
@@ -49,8 +49,9 @@ pub const Clock = struct {
     fixed_timer: bool = false,
 
     fn advance(self: *Clock, cpu: *Cpu, mode: u32, cycles: u64) void {
-        if (mode & 32 != 0 and cpu.dm.len > 0x2a) cpu.dm[0x2a] +%= @truncate(cycles);
-        if (!self.fixed_timer and mode & 2048 != 0 and cpu.dm.len > 0x2d) cpu.dm[0x2d] +%= @truncate(cycles);
+        if (cycles == 0) return;
+        if (mode & 32 != 0 and cpu.dm.len > 0x2a) _ = @atomicRmw(u32, &cpu.dm[0x2a], .Add, @truncate(cycles), .monotonic);
+        if (!self.fixed_timer and mode & 2048 != 0 and cpu.dm.len > 0x2d) _ = @atomicRmw(u32, &cpu.dm[0x2d], .Add, @truncate(cycles), .monotonic);
         self.tick += @intCast(cycles);
     }
 
@@ -62,8 +63,8 @@ pub const Clock = struct {
         self.advance(cpu, mode, fetch);
         run(cpu, 1) catch |err| if (err != error.UnexpectedIdle) return err;
         self.advance(cpu, mode, cpu.cycles -% before - fetch);
-        if (cpu.idle and cpu.dm.len >= 0x48 and cpu.dm[0x1c] == 0x2a1 and cpu.dm[0x42] != 0) {
-            const reset = cpu.dm[0x40] == 0x8000 and cpu.dm[0x42] == 256;
+        if (cpu.idle and cpu.dm.len >= 0x48 and @atomicLoad(u32, &cpu.dm[0x1c], .acquire) == 0x2a1 and @atomicLoad(u32, &cpu.dm[0x42], .acquire) != 0) {
+            const reset = @atomicLoad(u32, &cpu.dm[0x40], .acquire) == 0x8000 and @atomicLoad(u32, &cpu.dm[0x42], .acquire) == 256;
             try @import("../emulator/dma.zig").unpack(cpu);
             if (reset) cpu.loop = null;
             _ = try cpu.serviceInterrupt(0x8000);
@@ -79,7 +80,7 @@ pub const Clock = struct {
         const mode = cpu.mode2;
         var cycles: u64 = undefined;
         if (cpu.loop) |l| {
-            if (l.condition != null or l.start != l.end or cpu.pc != l.start or ext.pm[cpu.pc] != 0 or
+            if (l.condition != null or l.start != l.end or cpu.pc != l.start or @atomicLoad(u48, &ext.pm[cpu.pc], .acquire) != 0 or
                 (cpu.external_memory != null and cpu.pc >= 0x20000)) return 0;
             cycles = @min(max_cycles, if (l.remaining == 0) @as(u64, 1) << 32 else l.remaining);
             try run(cpu, @intCast(cycles));
@@ -97,7 +98,7 @@ pub const Clock = struct {
     pub fn skipLoop(self: *Clock, cpu: *Cpu) !bool {
         const l = cpu.loop orelse return false;
         if (l.remaining <= 10000 or l.condition != null or cpu.pending != null or
-            l.start != l.end or cpu.pc != l.start or cpu.extended.?.pm[l.start] != 0) return false;
+            l.start != l.end or cpu.pc != l.start or @atomicLoad(u48, &cpu.extended.?.pm[l.start], .acquire) != 0) return false;
         const before = cpu.cycles;
         try run(cpu, l.remaining);
         self.advance(cpu, cpu.mode2, cpu.cycles -% before);

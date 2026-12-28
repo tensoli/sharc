@@ -10,13 +10,15 @@ pub fn access(self: *const Cpu, next: *Cpu, pm: bool, address: u32, reg: u8, sto
     if (a >= ext.pm.len) return error.ProgramBounds;
     timing.data(next, a, true, store);
     if (reg == 0xdb) {
-        if (store) ext.pm[a] = ext.px else ext.px = ext.pm[a];
+        if (store) @atomicStore(u48, &ext.pm[a], ext.px, .release) else ext.px = @atomicLoad(u48, &ext.pm[a], .acquire);
     } else if (store) {
-        ext.pm[a] = @as(u48, try registers.read(self, reg)) << 16;
-        if (reg < 16 and self.mode1_precision) ext.pm[a] |= @as(u48, self.reg_low[reg]) << 8;
+        var word = @as(u48, try registers.read(self, reg)) << 16;
+        if (reg < 16 and self.mode1_precision) word |= @as(u48, self.reg_low[reg]) << 8;
+        @atomicStore(u48, &ext.pm[a], word, .release);
     } else {
-        try registers.write(next, reg, @truncate(ext.pm[a] >> 16));
-        if (reg < 16 and self.mode1_precision) next.reg_low[reg] = @truncate(ext.pm[a] >> 8);
+        const word = @atomicLoad(u48, &ext.pm[a], .acquire);
+        try registers.write(next, reg, @truncate(word >> 16));
+        if (reg < 16 and self.mode1_precision) next.reg_low[reg] = @truncate(word >> 8);
     }
 }
 
@@ -30,10 +32,10 @@ pub fn transfer(self: *const Cpu, next: *Cpu, address: u32, reg: u8, store: bool
     };
     if (address >= self.dm.len) return error.DataBounds;
     timing.data(next, address, false, store);
-    if (!store) return registers.write(next, reg, self.dm[address]);
+    if (!store) return registers.write(next, reg, @atomicLoad(u32, &self.dm[address], .acquire));
     const value = try registers.read(self, reg);
     if (self.extended != null and address == 0x1c and value == 0x205) {
         try @import("dma.zig").copy(self.dm);
     }
-    self.dm[address] = value;
+    @atomicStore(u32, &self.dm[address], value, .release);
 }
