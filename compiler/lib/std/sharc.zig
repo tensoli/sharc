@@ -1,3 +1,5 @@
+pub const adsp21065l = @import("sharc/adsp21065l.zig");
+
 pub const Register = enum(u32) {
     irptl = 9,
     mode2 = 10,

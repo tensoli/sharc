@@ -236,6 +236,10 @@ additional DM words on `I7` for `R0`–`R15`, `I0`–`I4`, `M0`, `STKY` and
 `ASTAT`, plus space for the handler's own frame and calls. Keep interrupt
 nesting disabled. The program supplies the vector jump to the handler.
 
+`std.sharc.adsp21065l` provides [IOP word addresses and register fields](compiler/lib/std/sharc/adsp21065l.zig).
+For example, `sharc.setBits(.mode1, sharc.adsp21065l.Mode1.interrupt_enable)`
+enables global interrupts with `const sharc = @import("std").sharc;`.
+
 The [SHARC intrinsics](compiler/lib/std/sharc.zig) emit one instruction each in
 raw and ELF output. `setBits` and `clearBits` take a compile-time
 `sharc.Register` and `u32` mask. Registers are `.imask`, `.mode1`, `.mode2`,
