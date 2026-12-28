@@ -3,6 +3,7 @@ const isa = @import("../isa/instruction.zig");
 const std = @import("std");
 
 pub const Extended = struct {
+    decode_cache: ?@import("decode_cache.zig").Cache = null,
     bus: ?*const @import("bus.zig").Bus = null,
     ustat: [2]u32 = .{ 0, 0 },
     outer: [5]@import("cpu.zig").Loop = undefined,

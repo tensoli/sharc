@@ -79,8 +79,93 @@ pub const Cpu = struct {
         if (!self.idle) return error.StepLimit;
     }
 
+    inline fn decode(self: *Cpu, word: u48) !Instruction {
+        if (self.extended) |ext| if (ext.decode_cache) |*cache| return cache.decode(self.pc, word);
+        return Instruction.decode(word);
+    }
+
     fn step(self: *Cpu, word: u48) !void {
-        const inst = try Instruction.decode(word);
+        const inst = try self.decode(word);
+        if (try self.executeSimple(inst)) return;
+        try self.executeParallel(inst);
+    }
+
+    fn executeSimple(self: *Cpu, inst: Instruction) !bool {
+        if (self.loop) |l| {
+            if (l.condition != null or (self.pc == l.end and l.remaining == 1)) return false;
+        }
+        if (self.interrupt) |irq| if (irq.returning) return false;
+        if (self.delayed_rounding != null) return false;
+        if (self.extended) |ext| if ((ext.selected ^ self.mode1) & 0x4fc != 0) return false;
+        const pc = self.pc;
+        switch (inst) {
+            .nop => {},
+            .immediate => |i| {
+                if (i.reg >= 48) return false;
+                try registers.write(self, i.reg, i.value);
+            },
+            .compute => |c| {
+                if (c.operation == .extended or (c.operation == .unary and c.operation.unary.op == .trunc)) return false;
+                if (try registers.matches(self, c.condition)) try arithmetic.compute(self, c.operation);
+            },
+            .move => |m| {
+                if (m.compute != .none or m.dst >= 48) return false;
+                if (try registers.matches(self, m.condition)) {
+                    const low = if (m.src < 16) self.reg_low[m.src] else 0;
+                    try registers.write(self, m.dst, try registers.read(self, m.src));
+                    if (m.dst < 16) self.reg_low[m.dst] = low;
+                }
+            },
+            .bit_test => |b| {
+                const value = try registers.read(self, 0x70 + @as(u8, b.reg));
+                self.astat_other &= ~@as(u32, 1 << 18);
+                if (value & b.mask == b.mask) self.astat_other |= 1 << 18;
+            },
+            .modify => |m| self.regs[16 + @as(usize, m.index)] = addressing.modified(self, m.index, @bitCast(m.offset)),
+            .branch => |b| {
+                if (self.pending != null or self.loop != null or b.kind != .jump or b.loop_abort) return false;
+                if (try registers.matches(self, b.condition)) {
+                    const target = switch (b.target) {
+                        .absolute => |v| v,
+                        .relative => |v| pc +% @as(u24, @bitCast(v)),
+                    };
+                    timing.fetch(self, pc, 1);
+                    self.pc = if (b.delayed) pc +% 1 else target;
+                    if (b.delayed) self.pending = .{ .target = target, .slots = 2 };
+                    return true;
+                }
+            },
+            inline .direct, .indexed => |d, tag| {
+                if (d.reg >= 48 or self.external_memory != null) return false;
+                const address = if (tag == .direct) d.address else self.regs[@as(usize, if (d.space == .pm) 24 else 16) + d.index] +% @as(u32, @bitCast(d.offset));
+                try memory.access(self, self, d.space == .pm, address, d.reg, d.direction == .store);
+            },
+            inline .indirect, .displaced => |d, tag| {
+                if (d.compute != .none or d.reg >= 16 or self.external_memory != null) return false;
+                if (try registers.matches(self, d.condition)) {
+                    const bank: u8 = if (d.space == .pm) 8 else 0;
+                    const idx = bank + d.index;
+                    const delta = if (tag == .indirect) self.regs[32 + bank + d.modifier] else @as(u32, @bitCast(@as(i32, d.offset)));
+                    const address = self.regs[16 + idx];
+                    const updated = addressing.modified(self, idx, delta);
+                    try memory.access(self, self, d.space == .pm, if (d.timing == .post) address else address +% delta, d.reg, d.direction == .store);
+                    if (d.timing == .post) self.regs[16 + idx] = updated;
+                }
+            },
+            else => return false,
+        }
+        timing.fetch(self, pc, 1);
+        seq.advance(self);
+        if (self.loop) |*l| {
+            if (pc == l.end) {
+                l.remaining -%= 1;
+                self.pc = l.start;
+            }
+        }
+        return true;
+    }
+
+    fn executeParallel(self: *Cpu, inst: Instruction) !void {
         var next = self.*;
         timing.fetch(&next, self.pc, 1);
         seq.advance(&next);
@@ -208,6 +293,44 @@ pub const Cpu = struct {
         self.* = next;
     }
 };
+
+test "in-place execution agrees with staged execution at every instruction" {
+    const program = [_]Instruction{
+        .{ .immediate = .{ .reg = 1, .value = 1 } },
+        .{ .immediate = .{ .reg = 16, .value = 8 } },
+        .{ .immediate = .{ .reg = 32, .value = 1 } },
+        .{ .counted_loop = .{ .count = 8, .offset = 3 } },
+        .{ .compute = .{ .operation = .{ .binary = .{ .op = .add, .dst = 0, .x = 0, .y = 1 } } } },
+        .{ .indirect = .{ .space = .dm, .direction = .store, .reg = 0, .index = 0, .modifier = 0, .timing = .post } },
+        .nop,
+        .{ .indexed = .{ .space = .dm, .direction = .load, .reg = 2, .index = 0, .offset = -1 } },
+        .{ .modify = .{ .index = 0, .offset = -1 } },
+        .{ .direct = .{ .space = .dm, .direction = .store, .reg = 2, .address = 5 } },
+        .{ .displaced = .{ .space = .dm, .direction = .load, .reg = 3, .index = 0, .offset = -1, .timing = .pre } },
+        .{ .bit_test = .{ .reg = 12, .mask = 4 } },
+        .{ .branch = .{ .kind = .jump, .target = .{ .relative = 4 }, .delayed = true } },
+        .{ .move = .{ .src = 4, .dst = 4 } },
+        .{ .move = .{ .src = 4, .dst = 5 } },
+        .idle,
+        .{ .branch = .{ .kind = .jump, .target = .{ .absolute = 0 }, .condition = .eq } },
+        .idle,
+    };
+    var left: [16]u32 = @splat(0);
+    var right = left;
+    var actual: Cpu = .{ .dm = &left };
+    actual.reg_low[4] = 123;
+    var reference = actual;
+    reference.dm = &right;
+    for (0..64) |_| {
+        const inst = program[actual.pc];
+        try actual.step(inst.encode());
+        try reference.executeParallel(inst);
+        try std.testing.expectEqualDeep(reference, actual);
+        if (actual.idle) break;
+    } else return error.StepLimit;
+    try std.testing.expectEqual(program.len, actual.pc);
+    try std.testing.expectEqual(123, actual.reg_low[5]);
+}
 
 test "dual add and subtract merge flags for quotient correction" {
     var cpu: Cpu = .{};

@@ -37,7 +37,11 @@ pub const Layout = struct {
 
 pub fn create(arena: std.mem.Allocator, layout: Layout) !Cpu {
     const ext = try arena.create(Cpu.Extended);
-    ext.* = .{ .pm = try arena.alloc(u48, layout.pm_words), .allow_cache_sequence = true };
+    ext.* = .{
+        .pm = try arena.alloc(u48, layout.pm_words),
+        .allow_cache_sequence = true,
+        .decode_cache = try @import("../emulator/decode_cache.zig").Cache.init(arena, layout.pm_words),
+    };
     @memset(ext.pm, 0xffffffffffff);
     const dm = try arena.alloc(u32, layout.dm_words);
     @memset(dm, 0);
@@ -92,6 +96,31 @@ pub fn nextProcessor(processors: []const Cpu) ?usize {
         if (selected == null or cpu.cycles < processors[selected.?].cycles) selected = i;
     }
     return selected;
+}
+
+test "decoded pages follow writable program memory and reject invalid replacements" {
+    const Instruction = @import("../isa/instruction.zig").Instruction;
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var cpu = try create(arena.allocator(), .{ .pm_words = 257, .dm_words = 0 });
+    const ext = cpu.extended.?;
+    const pages = ext.decode_cache.?.pages;
+    try std.testing.expect(pages[0] == null and pages[1] == null);
+    cpu.pc = 256;
+    ext.pm[256] = 0;
+    try scheduler.run(&cpu, 1);
+    try std.testing.expect(pages[0] == null and pages[1] != null);
+    for ([_]u32{ 42, 42, 85 }) |value| {
+        cpu.pc = 256;
+        cpu.regs[1] = 0;
+        ext.pm[256] = Instruction.encode(.{ .immediate = .{ .reg = 1, .value = value } });
+        try scheduler.run(&cpu, 1);
+        try std.testing.expectEqual(value, cpu.regs[1]);
+        cpu.pc = 256;
+        ext.pm[256] = 0x146c00080000;
+        try std.testing.expectError(error.UnsupportedInstruction, scheduler.run(&cpu, 1));
+    }
+    try std.testing.expectEqual(4, cpu.cycles);
 }
 
 test "dual processor mailbox, shared memory and scheduling" {
