@@ -63,6 +63,14 @@ clock, shared memory, processor selection and a PDIUSBD12 controller.
 Attach a `Bus` to `cpu.extended.?.bus`; its callback receives a word address
 and an optional store value. Return null to use local data memory.
 
+`try clock.skipWait(cpu, max_cycles)` advances a counted NOP loop or
+complete iterations of a local DM load, PASS and conditional jump loop.
+It returns the cycles advanced, at most `max_cycles`, or zero when the
+caller should single-step. For example, with 1,000 NOP iterations left,
+`try clock.skipWait(cpu, 600)` returns 600 and leaves 400. Bound the
+budget by the next external event. Polling requires stable local RAM and
+no bus callback. `skipLoop()` retains its whole-loop behavior.
+
 ## Compile and link an example
 
 The [caller](test/firmware/caller.zig) imports `measure` from the
