@@ -27,5 +27,9 @@ cp -R "$overlay/src" "$overlay/lib" "$work/"
 cp "$isa" "$work/src/codegen/sharc/instruction.zig"
 cp "$format" "$work/src/link/Sharc/format.zig"
 prefix=$(cd "$out" && pwd)
-(cd "$work" && "$zig" build --prefix "$prefix" -Dversion-string="$version+sharc" -Denable-llvm=false -Dno-langref)
+set -- --prefix "$prefix" -Dversion-string="$version+sharc" -Denable-llvm=false -Dno-langref
+if [ "${RUNNER_OS:-}" = macOS ]; then
+    set -- "$@" --maxrss 8000000000 -j1
+fi
+(cd "$work" && "$zig" build "$@")
 mv "$out/bin/zig" "$out/bin/sharc-zig"
