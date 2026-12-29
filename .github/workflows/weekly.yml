@@ -1,0 +1,32 @@
+name: Weekly
+on:
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: ${{ matrix.channel }}
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [latest-stable, master]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh .github/scripts/setup-zig.sh "${{ matrix.channel }}"
+      - run: zig fmt --check build.zig build.zig.zon src compiler test
+      - run: zig build
+      - run: zig build test --summary all
+      - run: sh .github/scripts/test-install.sh
+
+  patch-compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh .github/scripts/setup-zig.sh patch-compatibility
